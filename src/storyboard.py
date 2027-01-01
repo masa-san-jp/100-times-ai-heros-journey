@@ -1185,7 +1185,7 @@ def _write_markdown(result: ShotList) -> None:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="完成済みrunからショットリストを生成")
     parser.add_argument("run_dir", help="完成済みrunのディレクトリ")
-    parser.add_argument("--provider", choices=("ollama", "openai", "anthropic", "deepseek"), default="ollama")
+    parser.add_argument("--provider", choices=("ollama", "openai", "openai-compatible", "anthropic", "deepseek"), default="ollama")
     parser.add_argument("--model", default=None)
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--unit", choices=("auto", "chapter", "stage"), default="auto")

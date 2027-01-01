@@ -23,7 +23,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--provider",
-        choices=("ollama", "openai", "anthropic", "deepseek"),
+        choices=("ollama", "openai", "openai-compatible", "anthropic", "deepseek"),
         default="ollama",
         help="LLMプロバイダー（既定値: ollama）",
     )

@@ -277,7 +277,7 @@ storyboard/
 | オプション | 既定値 | 用途 |
 |---|---:|---|
 | `--model NAME` | 自動選択 | Ollamaモデル。未導入なら自動取得 |
-| `--provider NAME` | `ollama` | `ollama` / `openai` / `anthropic` / `deepseek` |
+| `--provider NAME` | `ollama` | `ollama` / `openai` / `openai-compatible` / `anthropic` / `deepseek` |
 | `--loops N` | `1` | 完成作品の目標数 |
 | `--pool-size N` | `100` | 願望・能力・課題の候補数 |
 | `--structure NAME` | `journey-12` | 物語構造。`journey-12` / `journey-11` / `story-circle-8` / `save-the-cat-15` / `kishotenketsu-4` / `propp-31`（[生成される工程](#生成される工程)を参照） |
@@ -514,6 +514,28 @@ print(batch.output_dir)
 同じ処理をコードから試す短い例は [example.py](example.py) にあります。
 低レベルの `StoryGenerator` は、分析済みの材料を個別に扱いたい場合に利用できます。
 通常の一括生成、途中再開、重複除外には `ColabParityPipeline` を推奨します。
+
+## 起動済みの vLLM を使う場合
+
+`openai-compatible` を選ぶと、Ollama を経由せず、指定したサーバーの
+Chat Completions API に送信します。次の例では、vLLM で公開したモデル名が
+`Qwen/Qwen3-8B` の場合に、1回分の生成を実行します。
+
+```bash
+OPENAI_BASE_URL=http://localhost:8000/v1 python run_pipeline.py \
+  --provider openai-compatible --model Qwen/Qwen3-8B --loops 1
+```
+
+- `OPENAI_BASE_URL` と `--model` は必須です。URL の末尾に `/chat/completions` は付けません。
+  `--list-models` や自動取得は Ollama 専用です。モデル名はサーバーの `/v1/models` で確認してください。
+- 認証が必要な場合だけ `OPENAI_COMPATIBLE_API_KEY` を環境変数に設定してください。
+  OpenAI 用の `OPENAI_API_KEY` は転送しません。外部サーバーには入力が送信されるため、
+  信頼できる接続先を使い、料金を確認してください。リモートでキーを使う場合は HTTPS が必要です。
+- JSON 生成には `response_format` の `json_object` が必要です。出力上限は `max_tokens`
+  で渡し、コンテキスト長は vLLM 側で設定します。Qwen3 系では既定で思考を無効にします。
+  対応するチャットテンプレートで明示する場合は `OPENAI_COMPATIBLE_THINK=true` または
+  `false` を設定します。その他のモデルでは指定がなければこの設定を送りません。
+- `--provider` を省略すると従来の Ollama API に戻ります。
 
 ## 外部APIを使う場合
 

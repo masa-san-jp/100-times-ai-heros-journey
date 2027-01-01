@@ -54,7 +54,7 @@ def main() -> int:
         help="生成ループ回数（100でColab版相当）",
     )
     parser.add_argument("--pool-size", type=int, default=100, help="願望・能力・課題の生成数")
-    parser.add_argument("--provider", choices=("ollama", "openai", "anthropic", "deepseek"),
+    parser.add_argument("--provider", choices=("ollama", "openai", "openai-compatible", "anthropic", "deepseek"),
                         default="ollama", help="使用するLLMプロバイダー")
     parser.add_argument("--model", default=None, help="使用するモデル名（未導入なら自動pull）")
     parser.add_argument(
@@ -153,17 +153,14 @@ def main() -> int:
             num_predict=num_predict,
         )
         pipeline = ColabParityPipeline(ollama_config=config)
-    elif args.provider == "openai":
-        from src.colab_pipeline import ColabParityPipeline, PipelineConfig
-        client, _ = create_provider_client(args.provider, args.model, args.timeout)
-        pipeline = ColabParityPipeline(client=client)
-    elif args.provider == "anthropic":
-        from src.colab_pipeline import ColabParityPipeline, PipelineConfig
-        client, _ = create_provider_client(args.provider, args.model, args.timeout)
-        pipeline = ColabParityPipeline(client=client)
     else:
         from src.colab_pipeline import ColabParityPipeline, PipelineConfig
-        client, _ = create_provider_client(args.provider, args.model, args.timeout)
+        try:
+            client, _ = create_provider_client(
+                args.provider, args.model, args.timeout, num_predict=args.num_predict
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
         pipeline = ColabParityPipeline(client=client)
 
     narrative = load_narrative(args.narrative_json)
