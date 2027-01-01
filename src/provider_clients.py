@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -50,8 +51,22 @@ class OpenAICompatibleClient:
         base_url: str = "https://api.openai.com/v1",
         timeout: int = 300,
         reasoning_effort: Optional[str] = None,
+        *,
+        custom_endpoint: bool = False,
+        max_tokens: Optional[int] = None,
+        enable_thinking: Optional[bool] = None,
     ):
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
+        if custom_endpoint:
+            url = urlsplit(base_url)
+            if (url.scheme not in ("http", "https") or not url.hostname
+                    or url.username is not None or url.query or url.fragment or "\\" in base_url):
+                raise ValueError("OPENAI_BASE_URL には API のベース URL を指定してください")
+            if api_key and url.scheme == "http" and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+                raise ValueError("リモートで API キーを使用する場合は HTTPS が必要です")
+        self.custom_endpoint = custom_endpoint
+        self.max_tokens = max_tokens
+        self.enable_thinking = enable_thinking
+        self.api_key = api_key if custom_endpoint else api_key or os.getenv("OPENAI_API_KEY")
         self.model = model
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -63,6 +78,7 @@ class OpenAICompatibleClient:
         system: str = "",
         temperature: float = 0.7,
         model: Optional[str] = None,
+        num_predict: Optional[int] = None,
     ) -> str:
         messages = []
         if system:
@@ -73,15 +89,7 @@ class OpenAICompatibleClient:
             "model": model_name,
             "messages": messages,
         }
-        if self._supports_temperature(model_name):
-            payload["temperature"] = temperature
-        if self.reasoning_effort:
-            payload["reasoning_effort"] = self.reasoning_effort
-        response = self._post("/chat/completions", payload)
-        try:
-            return response["choices"][0]["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderClientError("Unexpected chat completion response") from exc
+        return self._complete(payload, temperature, num_predict)
 
     def chat_json(
         self,
@@ -89,6 +97,7 @@ class OpenAICompatibleClient:
         system: str = "",
         temperature: float = 0.3,
         model: Optional[str] = None,
+        num_predict: Optional[int] = None,
     ) -> Dict[str, Any]:
         json_system = "常にJSON形式で応答してください。JSON以外の説明文は含めないでください。"
         if system:
@@ -103,30 +112,61 @@ class OpenAICompatibleClient:
             "messages": messages,
             "response_format": {"type": "json_object"},
         }
-        if self._supports_temperature(model_name):
+        return _parse_json(self._complete(payload, temperature, num_predict))
+
+    def _complete(
+        self, payload: Dict[str, Any], temperature: float, num_predict: Optional[int]
+    ) -> str:
+        model = payload["model"]
+        if self._supports_temperature(model):
             payload["temperature"] = temperature
-        if self.reasoning_effort:
+        if self.custom_endpoint:
+            limit = num_predict if num_predict is not None else self.max_tokens
+            if limit is not None:
+                payload["max_tokens"] = limit
+            thinking = self.enable_thinking
+            if thinking is None and "qwen3" in model.lower():
+                thinking = False
+            if thinking is not None:
+                payload["chat_template_kwargs"] = {"enable_thinking": thinking}
+        elif self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
+
         response = self._post("/chat/completions", payload)
         try:
             content = response["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderClientError("Unexpected JSON completion response") from exc
-        return _parse_json(content)
+            raise ProviderClientError("Unexpected chat completion response") from exc
+        if self.custom_endpoint:
+            if not isinstance(content, str):
+                raise ProviderClientError("No text in chat completion")
+            # 推論パーサーのない vLLM では本文の先頭に思考が混ざることがある。
+            content = content.lstrip()
+            while content.startswith("<think>"):
+                _, end, content = content.partition("</think>")
+                if not end:
+                    raise ProviderClientError("Incomplete thinking block")
+                content = content.lstrip()
+            if not content:
+                raise ProviderClientError("No text in chat completion")
+        return content
 
     def _post(self, path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        if not self.api_key:
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        elif not self.custom_endpoint:
             raise ProviderClientError("API key is not configured")
         try:
             response = requests.post(
                 self.base_url + path,
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
+                headers=headers,
                 json=payload,
                 timeout=self.timeout,
+                allow_redirects=not self.custom_endpoint,
             )
+            if self.custom_endpoint and 300 <= response.status_code < 400:
+                raise ProviderClientError("Unexpected redirect from compatible endpoint")
             response.raise_for_status()
             value = response.json()
         except requests.exceptions.RequestException as exc:

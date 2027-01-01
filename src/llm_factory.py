@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from typing import Any, Callable, List, Optional, Tuple
 
@@ -88,6 +89,7 @@ def create_provider_client(
     requested_model: Optional[str] = None,
     timeout: int = 600,
     num_ctx: Optional[int] = None,
+    num_predict: Optional[int] = None,
 ) -> Tuple[Any, str]:
     """既存CLIと同じ既定値でLLMクライアントを生成する。
 
@@ -114,6 +116,27 @@ def create_provider_client(
             selected_model,
         )
 
+    if provider == "openai-compatible":
+        base_url = os.getenv("OPENAI_BASE_URL", "").strip()
+        if not base_url or not requested_model or not requested_model.strip():
+            raise ValueError("openai-compatible には OPENAI_BASE_URL と --model が必要です")
+        if num_predict is not None and num_predict < 1:
+            raise ValueError("--num-predict は 1 以上を指定してください")
+        think = os.getenv("OPENAI_COMPATIBLE_THINK", "").strip().lower()
+        if think not in ("", "true", "false"):
+            raise ValueError("OPENAI_COMPATIBLE_THINK には true または false を指定してください")
+        return (
+            OpenAICompatibleClient(
+                model=requested_model,
+                base_url=base_url,
+                api_key=os.getenv("OPENAI_COMPATIBLE_API_KEY"),
+                timeout=timeout,
+                custom_endpoint=True,
+                max_tokens=num_predict,
+                enable_thinking=think == "true" if think else None,
+            ),
+            requested_model,
+        )
     if provider == "openai":
         model = requested_model or DEFAULT_PROVIDER_MODELS[provider]
         return (

@@ -604,7 +604,7 @@ def _make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--style", default=DEFAULT_STYLE)
     parser.add_argument("--refresh-shots", action="store_true")
     parser.add_argument("--rebuild-prompts", action="store_true")
-    parser.add_argument("--provider", choices=("ollama", "openai", "anthropic", "deepseek"), default="ollama")
+    parser.add_argument("--provider", choices=("ollama", "openai", "openai-compatible", "anthropic", "deepseek"), default="ollama")
     parser.add_argument("--model", default=None)
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument(
